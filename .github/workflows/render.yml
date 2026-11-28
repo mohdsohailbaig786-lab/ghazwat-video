@@ -1,0 +1,54 @@
+name: Render Ghazwat Documentary
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ghazwat-render
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install renderer dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-lato
+          python -m pip install Pillow==11.3.0
+          mkdir -p audio fonts output
+          curl -fL --retry 3 https://raw.githubusercontent.com/mohdsohailbaig786-lab/umar-bayan-app/main/fonts/NotoNastaliqUrdu.woff2 -o fonts/NotoNastaliqUrdu.woff2 || echo 'Optional Urdu font unavailable; Roman Urdu uses DejaVu'
+      - name: Download original narration in order
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -fL --retry 3 "https://raw.githubusercontent.com/mohdsohailbaig786-lab/umar-bayan-app/main/audio/ghazwat-part$i.mp3" -o "audio/ghazwat-part$i.mp3"
+          done
+          sha256sum audio/*.mp3 | tee output/audio-sha256.txt
+      - name: Render and validate documentary
+        run: |
+          set -o pipefail
+          python -u render.py 2>&1 | tee output/render.log
+      - name: Save review frames and render logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghazwat-review-and-logs
+          path: |
+            output/*.png
+            output/*.json
+            output/*.txt
+            output/*.log
+            output/review/*.png
+          retention-days: 30
+      - name: Publish video and review files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ghazwat-v1 >/dev/null 2>&1 || gh release create ghazwat-v1 --title 'Islam ke Ghazwat - Aalim Review Edition' --notes 'Fikr_e_Akhirat_77. Proportional chapter timing, not word alignment. Schematic maps and illustrative paintings. No music. Aalim review required before YouTube publication.'
+          gh release upload ghazwat-v1 output/Islam-ke-Ghazwat.mp4 output/metadata.json output/sample-*.png output/thumbnail.png output/youtube-metadata.txt output/audio-sha256.txt --clobber
+          cd output && zip -j review-cards.zip review/*.png
+          gh release upload ghazwat-v1 review-cards.zip --clobber
