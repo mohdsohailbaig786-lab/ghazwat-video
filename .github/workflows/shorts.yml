@@ -1,0 +1,43 @@
+name: Render Ghazwat Shorts
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ghazwat-shorts
+  cancel-in-progress: false
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install Pillow==11.3.0
+      - name: Download reviewed sources only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shorts-input
+          gh release download ghazwat-v1 --pattern reviewed-Islam-ke-Ghazwat.mp4 --pattern reviewed-metadata.json --dir shorts-input
+      - name: Render and validate twelve Shorts
+        run: python -u shorts.py
+      - name: Save sample frames and validation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shorts-review-frames
+          path: |
+            shorts-output/sample-*.jpg
+            shorts-output/shorts-validation.json
+          retention-days: 30
+      - name: Attach new assets without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload ghazwat-v1 shorts-output/short-*.mp4
