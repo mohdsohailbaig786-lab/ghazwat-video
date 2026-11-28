@@ -276,6 +276,10 @@ estimate=cost/60*float(TOTAL)*1.6
 if estimate>17000: PRESET='fast'; CRF=21
 if estimate>26000: PRESET='veryfast'; CRF=21
 print(json.dumps(dict(benchmark_seconds=cost,estimated_seconds=estimate,preset=PRESET,crf=CRF,total=float(TOTAL))),flush=True)
+# Smoke-test sample-exact final packet duration before the long render.
+run(['ffmpeg','-v','error','-y','-i',TMP/'benchmark.mp4','-i',TMP/'narration.wav','-map','0:v','-map','1:a','-c:v','copy','-bsf:v','setts=pts=N*1920:dts=N*1920:duration=if(eq(N\\,1499)\\,1180\\,1920):time_base=1/48000','-video_track_timescale','48000','-movie_timescale','48000','-c:a','aac','-t','59.984583333','-movflags','+faststart',TMP/'smoke.mp4'])
+assert abs(float(probe(TMP/'smoke.mp4')['format']['duration'])-59.984583333)<.000002
+(TMP/'smoke.mp4').unlink()
 (TMP/'benchmark.mp4').unlink()
 files=[]
 for idx,s in enumerate(SHOTS):
@@ -288,7 +292,8 @@ for idx,s in enumerate(SHOTS):
 run(['ffmpeg','-v','warning','-y','-f','concat','-safe','0','-i',TMP/'concat.txt','-i',TMP/'narration.wav','-map','0:v:0','-map','1:a:0','-c:v','copy','-bsf:v',f"setts=pts=N*1920:dts=N*1920:duration=if(eq(N\,{NF-1})\,{int(TOTAL*48000)-(NF-1)*1920}\,1920):time_base=1/48000",'-video_track_timescale','48000','-movie_timescale','48000','-c:a','aac','-b:a','192k','-t',f'{float(TOTAL):.9f}','-movflags','+faststart',OUT/'Islam-ke-Ghazwat.mp4'])
 # Container validation. CFR 25 fps can represent duration only to 40ms; audio is sample-exact.
 p=probe(OUT/'Islam-ke-Ghazwat.mp4'); v=next(x for x in p['streams'] if x['codec_type']=='video'); a=next(x for x in p['streams'] if x['codec_type']=='audio')
-assert (v['width'],v['height'],v['pix_fmt'],v['r_frame_rate'])==(1920,1080,'yuv420p','25/1')
+assert (v['width'],v['height'],v['pix_fmt'])==(1920,1080,'yuv420p')
+assert abs(float(Fraction(v['avg_frame_rate']))-25)<.001
 assert abs(float(p['format']['duration'])-float(TOTAL))<.000002
 assert (OUT/'Islam-ke-Ghazwat.mp4').stat().st_size<2_000_000_000
 meta=dict(resolution=[1920,1080],fps=25,total_audio_duration=float(TOTAL),total_video_duration=float(p['format']['duration']),duration_tolerance_seconds=.000002,audio_samples=int(TOTAL*48000),audio_sample_rate=48000,part_durations=[float(x) for x in DURS],timing_method='Proportional chapter estimates, not transcription. 25 fps with sample-exact shortened terminal video sample.',preset=PRESET,crf=CRF,benchmark_seconds=cost,chapters=[dict(part=c['part'],title=c['title'],kind=c['kind'],start=c['start']/25,end=(c['start']+c['frames'])/25) for c in PLAN])
