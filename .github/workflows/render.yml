@@ -49,6 +49,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view ghazwat-v1 >/dev/null 2>&1 || gh release create ghazwat-v1 --title 'Islam ke Ghazwat - Aalim Review Edition' --notes 'Fikr_e_Akhirat_77. Proportional chapter timing, not word alignment. Schematic maps and illustrative paintings. No music. Aalim review required before YouTube publication.'
-          gh release upload ghazwat-v1 output/Islam-ke-Ghazwat.mp4 output/metadata.json output/sample-*.png output/thumbnail.png output/youtube-metadata.txt output/audio-sha256.txt --clobber
-          cd output && zip -j review-cards.zip review/*.png
-          gh release upload ghazwat-v1 review-cards.zip --clobber
+          for f in output/*.mp4 output/*.json output/*.png output/*.txt; do mv "$f" "$(dirname "$f")/reviewed-$(basename "$f")"; done
+          gh release upload ghazwat-v1 output/reviewed-* 
+          cd output && zip -j reviewed-cards.zip review/*.png
+          gh release upload ghazwat-v1 reviewed-cards.zip
+          
