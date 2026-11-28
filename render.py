@@ -26,119 +26,6 @@ def text(d,xy,s,size=42,fill=GOLD,bold=False):
 def panel(im,title,lines=None,center=False):
     layer=Image.new('RGBA',(W,H)); d=ImageDraw.Draw(layer)
     if center:
-        d.rounded_rectangle((90,210,1830,860),28,fill=(4,30,24,235),outline=GOLD,width=2)
-        text(d,(145,255),title,56,bold=True)
-        y=365
-        for line in lines or []:
-            for s in textwrap.wrap(line,78):
-                text(d,(150,y),s,34); y+=46
-            y+=15
-        assert y<845,(title,y)
-    else:
-        d.rounded_rectangle((85,830,1835,1020),22,fill=(4,30,24,222))
-        d.rectangle((110,860,116,980),fill=GOLD)
-        text(d,(145,855),title,48,bold=True)
-        for i,s in enumerate(lines or []): text(d,(148,925+i*40),s,29)
-    return Image.alpha_composite(im.convert('RGBA'),layer).convert('RGB')
-IDS='0876d337 e8ca5a49 a38fd222 8d511697 62cc35f3 e0c9598a 387dd205 e5d11214 250fba7a d81d2dbe 9d71ecea 9e1ba84e a0ca9011 50e6c4ff 5fcb6cce b201067a c45be5ef'.split()
-KEYS='title badr uhud khandaq khaybar makkah hunain taif tabuk madinah hudaybiyyah caravan battlefield lantern mutah palace ships'.split()
-SC=dict(zip(KEYS,[Path('scenes')/('photo-'+x+'.jpg') for x in IDS]))
-for p in SC.values(): assert p.exists(),p
-# Edge shading is baked into the base image and remains throughout camera movement.
-def base(key):
-    im=ImageOps.fit(Image.open(SC[key]).convert('RGB'),(W,H),method=Image.Resampling.LANCZOS)
-    mask=Image.new('L',(W,H)); px=mask.load()
-    for y in range(H):
-        for x in range(W): px[x,y]=int(48*min(1,((x-W/2)/(W/2))**2+((y-H/2)/(H/2))**2))
-    im=Image.composite(Image.new('RGB',(W,H)),im,mask)
-    return im
-CACHE={k:base(k) for k in SC}
-# Minimal commander/destination lines only. Disputed entries are not elaborated.
-RAW='''Hamzah ibn Abd al-Muttalib|Sif al-Bahr
-Ubaydah ibn al-Harith|Rabigh / Thaniyyat al-Murrah
-Sad ibn Abi Waqqas|Al-Kharrar
-Abdullah ibn Jahsh|Nakhlah
-Muhammad ibn Maslamah|Madinah; Kab ibn al-Ashraf
-Zayd ibn Harithah|Al-Qaradah
-Abu Salamah ibn Abd al-Asad|Qatan; Banu Asad
-Abdullah ibn Unays|Uranah
-Asim ibn Thabit / Marthad ibn Abi Marthad|Al-Raji
-Al-Mundhir ibn Amr|Bir Maunah
-Abdullah ibn Atik|Khaybar; Abu Rafi
-Muhammad ibn Maslamah|Al-Qurata / Najd
-Ukashah ibn Mihsan|Al-Ghamr
-Muhammad ibn Maslamah|Dhu al-Qassah
-Abu Ubaydah ibn al-Jarrah|Dhu al-Qassah
-Zayd ibn Harithah|Al-Jumum
-Zayd ibn Harithah|Al-Is
-Zayd ibn Harithah|Al-Tarif
-Zayd ibn Harithah|Hisma; Judham
-Zayd ibn Harithah|Wadi al-Qura
-Abdur Rahman ibn Awf|Dumat al-Jandal
-Ali ibn Abi Talib|Fadak; Banu Sad
-Abu Bakr Siddique / Zayd ibn Harithah|Wadi al-Qura; Fazarah
-Abdullah ibn Rawahah|Khaybar; Usayr ibn Rizam
-Kurz ibn Jabir|Uraniyyin ka taaqub
-Amr ibn Umayyah al-Damri|Makkah; Abu Sufyan ki taraf mission
-Ghalib ibn Abdullah|Al-Kadid; Banu Mulawwah
-Umar ibn al-Khattab|Turabah
-Abu Bakr Siddique|Najd; Banu Kilab
-Bashir ibn Sad|Fadak; Banu Murrah
-Ghalib ibn Abdullah|Al-Mayfaah
-Bashir ibn Sad|Yumn / Jabar
-Abu Hadrad ke farzand Abdullah|Al-Ghabah
-Abu al-Awja al-Sulami|Banu Sulaym
-Ghalib ibn Abdullah|Fadak
-Shuja ibn Wahb|Al-Siyy; Hawazin
-Kab ibn Umayr al-Ghifari|Dhat Atlah
-Zayd, Jafar aur Abdullah ibn Rawahah|Mutah; aaj ka Jordan
-Amr ibn al-As|Dhat al-Salasil
-Abu Ubaydah ibn al-Jarrah|Al-Khabat / Sif al-Bahr
-Abu Qatadah|Khadirah / Khadirah; Ghatafan
-Abu Qatadah|Batn Idam
-Khalid ibn al-Walid|Nakhlah; Al-Uzza
-Amr ibn al-As|Ruhat; Suwa
-Sad ibn Zayd al-Ashhali|Al-Mushallal; Manat
-Khalid ibn al-Walid|Banu Jadhimah
-Abu Amir al-Ashari; phir Abu Musa al-Ashari|Awtas
-Uyaynah ibn Hisn|Banu Tamim
-Qutbah ibn Amir|Tabalah; Khatham
-Al-Dahhak ibn Sufyan al-Kilabi|Banu Kilab
-Alqamah ibn Mujazziz|Jeddah ke qareeb sahil
-Ali ibn Abi Talib|Tayy; Al-Fuls / Al-Qullus
-Ukashah ibn Mihsan|Al-Jinab; Uzrah aur Bali
-Khalid ibn al-Walid|Dumat al-Jandal; Ukaydir
-Khalid ibn al-Walid|Najran; Banu al-Harith
-Ali ibn Abi Talib|Yemen
-Jarir ibn Abdullah al-Bajali|Dhu al-Khalasah
-Usamah ibn Zayd|Balqa / Sham ki sarhad
-Chapter timings are proportional editorial estimates, NOT word-level alignment.
-All overlays Roman Urdu. Source register: approved working reference, pp18-27.
-"""
-import os, json, math, time, subprocess as sp, textwrap, hashlib, shutil
-from pathlib import Path
-from fractions import Fraction
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-W,H,FPS=1920,1080,25
-GOLD=(228,194,116); GREEN=(5,31,25)
-OUT=Path('output'); OUT.mkdir(exist_ok=True)
-QA=OUT/'review'; QA.mkdir(exist_ok=True)
-TMP=Path('work'); TMP.mkdir(exist_ok=True)
-FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
-BOLD='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-def run(args):
-    print(' '.join(map(str,args)),flush=True)
-    sp.run(list(map(str,args)),check=True)
-def probe(p):
-    return json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(p)]))
-def text(d,xy,s,size=42,fill=GOLD,bold=False):
-    assert all(ord(c)<128 for c in s),s
-    f=ImageFont.truetype(BOLD if bold else FONT,size)
-    assert d.textbbox((0,0),s,font=f)[2] < 1760, s
-    d.text(xy,s,font=f,fill=fill)
-def panel(im,title,lines=None,center=False):
-    layer=Image.new('RGBA',(W,H)); d=ImageDraw.Draw(layer)
-    if center:
         d.rounded_rectangle((150,210,1770,860),28,fill=(4,30,24,235),outline=GOLD,width=2)
         text(d,(205,255),title,56,bold=True)
         y=365
@@ -408,7 +295,7 @@ meta=dict(resolution=[1920,1080],fps=25,total_audio_duration=float(TOTAL),total_
 (OUT/'metadata.json').write_text(json.dumps(meta,indent=2))
 starts=[0]; z=0
 for d in DURS: z+=float(d); starts.append(z)
-samples=[('title',3),('opening-map',min(starts[1]*.045,30)),('opening-timeline',min(starts[1]*.08,60)),('index',next(c['start']/25+5 for c in PLAN if c['kind']=='list')),('register',next(c['start']/25+8 for c in PLAN if c['kind']=='register')),('closing',float(TOTAL)-3)]
+samples=[('title',3),('opening-map',next((c['start']+c['frames']*.8)/25 for c in PLAN if c['kind']=='master')),('opening-timeline',next((c['start']+c['frames']*.85)/25 for c in PLAN if c['kind']=='timeline')),('index',next(c['start']/25+5 for c in PLAN if c['kind']=='list')),('register',next(c['start']/25+8 for c in PLAN if c['kind']=='register')),('closing',float(TOTAL)-3)]
 samples += [(f'part-{i+1}',starts[i]+float(DURS[i])*.5) for i in range(6)]
 for i,(name,t) in enumerate(samples,1): run(['ffmpeg','-v','error','-y','-ss',t,'-i',OUT/'Islam-ke-Ghazwat.mp4','-frames:v','1',OUT/f'sample-{i:02}-{name}.png'])
 thumb=panel(CACHE['title'],'ISLAM KE GHAZWAT',[],True).resize((1280,720),Image.Resampling.LANCZOS); thumb.save(OUT/'thumbnail.png')
