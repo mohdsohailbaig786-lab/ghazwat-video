@@ -1,0 +1,117 @@
+name: Upload reviewed documentary to YouTube
+on:
+  workflow_dispatch:
+    inputs:
+      asset_filename:
+        description: Release MP4 filename
+        required: true
+        default: reviewed-Islam-ke-Ghazwat.mp4
+        type: string
+      privacy_status:
+        description: Visibility (never public)
+        required: true
+        default: unlisted
+        type: choice
+        options:
+          - unlisted
+          - private
+permissions:
+  contents: read
+concurrency:
+  group: youtube-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ASSET_FILENAME: ${{ inputs.asset_filename }}
+      PRIVACY_STATUS: ${{ inputs.privacy_status }}
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+    steps:
+      - name: Download reviewed release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ASSET_FILENAME" in */*|*..*|'') exit 1;; esac
+          test -n "$YT_CLIENT_ID" && test -n "$YT_CLIENT_SECRET" && test -n "$YT_REFRESH_TOKEN"
+          mkdir -p upload-assets
+          gh release download ghazwat-v1 --dir upload-assets --pattern "$ASSET_FILENAME" --pattern reviewed-youtube-metadata.txt --pattern reviewed-thumbnail.png > /dev/null 2>&1
+      - name: Upload video and thumbnail
+        shell: python
+        run: |
+          import os, json, re, time, urllib.request, urllib.parse, urllib.error
+          from pathlib import Path
+          def request(url, data=None, headers=None, method=None):
+              r=urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+              return urllib.request.urlopen(r, timeout=300)
+          try:
+              root=Path('upload-assets')
+              raw=(root/'reviewed-youtube-metadata.txt').read_text(encoding='utf-8-sig')
+              m=re.fullmatch(r'\s*Title:\s*(.*?)\s*\n+Description:\s*\n(.*?)\n+Tags:\s*(.*?)\s*', raw, re.S)
+              if not m: raise RuntimeError('Invalid metadata format')
+              title, description, tags=m.groups()
+              privacy=os.environ['PRIVACY_STATUS']
+              if privacy not in ('unlisted','private'): raise RuntimeError('Unsafe privacy')
+              token_data=urllib.parse.urlencode(dict(client_id=os.environ['YT_CLIENT_ID'],client_secret=os.environ['YT_CLIENT_SECRET'],refresh_token=os.environ['YT_REFRESH_TOKEN'],grant_type='refresh_token')).encode()
+              with request('https://oauth2.googleapis.com/token',token_data,{'Content-Type':'application/x-www-form-urlencoded'}) as r:
+                  token=json.load(r)['access_token']
+              headers={'Authorization':'Bearer '+token}
+              body={'snippet':{'title':title.strip(),'description':description.strip(),'tags':[t.strip() for t in tags.split(',') if t.strip()]},'status':{'privacyStatus':privacy,'selfDeclaredMadeForKids':False}}
+              video=root/os.environ['ASSET_FILENAME']
+              size=video.stat().st_size
+              h={**headers,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':str(size)}
+              with request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',json.dumps(body).encode(),h) as r:
+                  session=r.headers['Location']
+              offset=0
+              result=None
+              chunk_size=8*1024*1024
+              with video.open('rb') as f:
+                  while offset<size:
+                      f.seek(offset)
+                      chunk=f.read(chunk_size)
+                      end=offset+len(chunk)-1
+                      h={**headers,'Content-Type':'video/mp4','Content-Length':str(len(chunk)),'Content-Range':f'bytes {offset}-{end}/{size}'}
+                      for attempt in range(6):
+                          try:
+                              with request(session,chunk,h,'PUT') as r:
+                                  result=json.load(r)
+                              offset=size
+                              break
+                          except urllib.error.HTTPError as e:
+                              if e.code==308:
+                                  received=e.headers.get('Range','')
+                                  offset=int(received.rsplit('-',1)[-1])+1 if received else 0
+                                  break
+                              if e.code not in (429,500,502,503,504): raise
+                          except (OSError, TimeoutError): pass
+                          time.sleep(min(2**attempt,32))
+                          # Query the existing session; never start another insert.
+                          try:
+                              with request(session,b'',{**headers,'Content-Range':f'bytes */{size}','Content-Length':'0'},'PUT') as r:
+                                  result=json.load(r)
+                              offset=size
+                              break
+                          except urllib.error.HTTPError as e:
+                              if e.code==308:
+                                  received=e.headers.get('Range','')
+                                  offset=int(received.rsplit('-',1)[-1])+1 if received else 0
+                                  break
+                              raise
+                      else: raise RuntimeError('Upload incomplete')
+              vid=result['id']
+              print(vid,flush=True)
+              print('https://www.youtube.com/watch?v='+vid,flush=True)
+              thumb=(root/'reviewed-thumbnail.png').read_bytes()
+              with request('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId='+urllib.parse.quote(vid)+'&uploadType=media',thumb,{**headers,'Content-Type':'image/png'}) as r:
+                  r.read()
+              # Check final visibility without printing response data or tokens.
+              with request('https://www.googleapis.com/youtube/v3/videos?part=status&id='+urllib.parse.quote(vid),headers=headers) as r:
+                  actual=json.load(r)['items'][0]['status']['privacyStatus']
+              if actual!=privacy: raise RuntimeError('Visibility requires Studio review')
+          except Exception:
+              raise SystemExit(1)
