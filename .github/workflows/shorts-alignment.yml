@@ -1,0 +1,46 @@
+name: Align Shorts Narration and Export QA
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install faster-whisper==1.2.1
+      - name: Download reviewed source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p alignment
+          gh release download ghazwat-v1 --pattern reviewed-Islam-ke-Ghazwat.mp4 --dir alignment
+          ffmpeg -v error -i alignment/reviewed-Islam-ke-Ghazwat.mp4 -t 2600 -vn -ar 16000 -ac 1 alignment/narration.wav
+      - name: Transcribe with timestamps
+        run: |
+          python - <<'PY'
+          from faster_whisper import WhisperModel
+          import json
+          model=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
+          segments,info=model.transcribe('alignment/narration.wav',language='ur',beam_size=5,vad_filter=True,initial_prompt='بدر بنو قینقاع احد بنو نضیر خندق احزاب بنو قریظہ حدیبیہ خیبر فتح مکہ حنین طائف تبوک')
+          rows=[]
+          for s in segments:
+              rows.append(dict(start=s.start,end=s.end,text=s.text))
+              print(s.start,s.end,s.text,flush=True)
+          open('alignment/shorts-narration-alignment.json','w').write(json.dumps(rows,ensure_ascii=False,indent=2))
+          PY
+      - name: Extract draft QA frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ghazwat-v1 --pattern 'short-*.mp4' --dir alignment
+          for f in alignment/short-*.mp4; do ffmpeg -v error -y -ss 3 -i "$f" -frames:v 1 "${f%.mp4}-qa.jpg"; done
+          gh release upload ghazwat-v1 alignment/shorts-narration-alignment.json alignment/*-qa.jpg
